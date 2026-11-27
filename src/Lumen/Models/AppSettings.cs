@@ -1,3 +1,5 @@
+using System.Security.Cryptography;
+
 namespace Lumen.Models;
 
 public sealed class AppSettings
@@ -6,4 +8,10 @@ public sealed class AppSettings
     public bool RunAtStartup { get; set; }
     public bool AutoConnect { get; set; } = true;
     public bool MinimizeToTray { get; set; } = true;
+    public string TelegramHost { get; set; } = "127.0.0.1";
+    public int TelegramPort { get; set; } = 1443;
+    public string TelegramSecret { get; set; } = Convert.ToHexString(RandomNumberGenerator.GetBytes(16)).ToLowerInvariant();
+    public bool TelegramAutoConnect { get; set; } = true;
+    public bool TelegramUseCloudflareFallback { get; set; } = true;
+    public bool TelegramUseHttp2 { get; set; } = true;
 }

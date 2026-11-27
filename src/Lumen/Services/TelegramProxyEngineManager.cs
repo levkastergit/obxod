@@ -6,18 +6,18 @@ using System.Net.Sockets;
 using System.Reflection;
 using System.Security.Cryptography;
 using System.Text;
-using LumenTelegram.Models;
+using Lumen.Models;
 
-namespace LumenTelegram.Services;
+namespace Lumen.Services;
 
-public sealed class ProxyEngineManager : IDisposable
+public sealed class TelegramProxyEngineManager : IDisposable
 {
-    private const string ResourceName = "LumenTelegram.Resources.engine.zip";
+    private const string ResourceName = "Lumen.Resources.telegram-engine.zip";
     private Process? _process;
     private bool _stopping;
     private string _lastMessage = string.Empty;
 
-    public ProxyEngineManager()
+    public TelegramProxyEngineManager()
     {
         EngineDirectory = ExtractEngine();
     }
@@ -37,7 +37,7 @@ public sealed class ProxyEngineManager : IDisposable
         EnsurePortAvailable(settings);
         _process?.Dispose();
         _lastMessage = string.Empty;
-        var logPath = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "LumenTelegram", "proxy.log");
+        var logPath = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Lumen", "telegram-proxy.log");
         Directory.CreateDirectory(Path.GetDirectoryName(logPath)!);
         var startInfo = new ProcessStartInfo
         {
@@ -51,18 +51,18 @@ public sealed class ProxyEngineManager : IDisposable
             StandardErrorEncoding = Encoding.UTF8
         };
         startInfo.ArgumentList.Add("--host");
-        startInfo.ArgumentList.Add(settings.Host);
+        startInfo.ArgumentList.Add(settings.TelegramHost);
         startInfo.ArgumentList.Add("--port");
-        startInfo.ArgumentList.Add(settings.Port.ToString());
+        startInfo.ArgumentList.Add(settings.TelegramPort.ToString());
         startInfo.ArgumentList.Add("--secret");
-        startInfo.ArgumentList.Add(settings.Secret);
+        startInfo.ArgumentList.Add(settings.TelegramSecret);
         startInfo.ArgumentList.Add("--log-file");
         startInfo.ArgumentList.Add(logPath);
-        if (!settings.UseCloudflareFallback)
+        if (!settings.TelegramUseCloudflareFallback)
         {
             startInfo.ArgumentList.Add("--no-cfproxy");
         }
-        if (!settings.UseHttp2)
+        if (!settings.TelegramUseHttp2)
         {
             startInfo.ArgumentList.Add("--no-h2");
         }
@@ -101,7 +101,7 @@ public sealed class ProxyEngineManager : IDisposable
         _process = process;
         process.BeginOutputReadLine();
         process.BeginErrorReadLine();
-        LogReceived?.Invoke($"Запуск MTProto WebSocket-прокси на {settings.Host}:{settings.Port}.");
+        LogReceived?.Invoke($"Запуск MTProto WebSocket-прокси на {settings.TelegramHost}:{settings.TelegramPort}.");
         await Task.Delay(1600);
         if (process.HasExited)
         {
@@ -143,7 +143,7 @@ public sealed class ProxyEngineManager : IDisposable
         {
             using var client = new TcpClient();
             using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(2));
-            await client.ConnectAsync(settings.Host, settings.Port, timeout.Token);
+            await client.ConnectAsync(settings.TelegramHost, settings.TelegramPort, timeout.Token);
             return client.Connected;
         }
         catch
@@ -156,19 +156,19 @@ public sealed class ProxyEngineManager : IDisposable
 
     private static void EnsurePortAvailable(AppSettings settings)
     {
-        if (!IPAddress.TryParse(settings.Host, out var address))
+        if (!IPAddress.TryParse(settings.TelegramHost, out var address))
         {
             throw new InvalidOperationException("Локальный адрес должен быть IP-адресом.");
         }
 
-        var listener = new TcpListener(address, settings.Port);
+        var listener = new TcpListener(address, settings.TelegramPort);
         try
         {
             listener.Start();
         }
         catch (SocketException)
         {
-            throw new InvalidOperationException($"Порт {settings.Port} уже занят. Остановите другой Telegram-прокси и повторите запуск.");
+            throw new InvalidOperationException($"Порт {settings.TelegramPort} уже занят. Остановите другой Telegram-прокси и повторите запуск.");
         }
         finally
         {
@@ -182,7 +182,7 @@ public sealed class ProxyEngineManager : IDisposable
         using var hashStream = assembly.GetManifestResourceStream(ResourceName)
             ?? throw new InvalidOperationException("Встроенный движок отсутствует.");
         var version = Convert.ToHexString(SHA256.HashData(hashStream))[..16].ToLowerInvariant();
-        var target = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "LumenTelegram", "engine", version);
+        var target = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Lumen", "engine", version);
         if (File.Exists(Path.Combine(target, "TgWsCore.exe")))
         {
             return target;

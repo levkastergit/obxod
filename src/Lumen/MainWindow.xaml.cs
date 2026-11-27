@@ -21,6 +21,8 @@ public partial class MainWindow : Window
     private readonly AppSettings _settings;
     private readonly StartupManager _startupManager = new();
     private readonly ConnectivityTester _connectivityTester = new();
+    private readonly TelegramProxyEngineManager _telegramEngine = new();
+    private readonly TelegramService _telegram = new();
     private readonly IReadOnlyList<StrategyInfo> _strategies;
     private readonly bool _background;
     private readonly List<string> _logs = [];
@@ -31,6 +33,8 @@ public partial class MainWindow : Window
     private bool _allowClose;
     private bool _isBusy;
     private bool _isTesting;
+    private bool _telegramBusy;
+    private bool _telegramTesting;
 
     public MainWindow(EngineManager engine, SettingsStore settingsStore, AppSettings settings, bool background)
     {
@@ -46,6 +50,15 @@ public partial class MainWindow : Window
         AutoStartToggle.IsChecked = _settings.RunAtStartup;
         AutoConnectToggle.IsChecked = _settings.AutoConnect;
         TrayToggle.IsChecked = _settings.MinimizeToTray;
+        TelegramAutoConnectToggle.IsChecked = _settings.TelegramAutoConnect;
+        CloudflareToggle.IsChecked = _settings.TelegramUseCloudflareFallback;
+        Http2Toggle.IsChecked = _settings.TelegramUseHttp2;
+        TelegramHostTextBox.Text = _settings.TelegramHost;
+        TelegramPortTextBox.Text = _settings.TelegramPort.ToString();
+        TelegramSecretTextBox.Text = _settings.TelegramSecret;
+        TelegramProxyLinkTextBox.Text = TelegramService.BuildProxyLink(_settings);
+        TelegramEndpointText.Text = $"{_settings.TelegramHost}:{_settings.TelegramPort}";
+        TelegramInstallStatus.Text = _telegram.IsInstalled ? "Telegram Desktop найден" : "Telegram Desktop не найден · откроется страница загрузки";
 
         _toastTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(4) };
         _toastTimer.Tick += (_, _) =>
@@ -60,9 +73,16 @@ public partial class MainWindow : Window
             UpdateVisualState();
             ShowToast("Движок остановился. Попробуйте другую стратегию или проверьте журнал.");
         });
+        _telegramEngine.LogReceived += AddLog;
+        _telegramEngine.UnexpectedExit += () => Dispatcher.BeginInvoke(() =>
+        {
+            UpdateTelegramVisualState();
+            ShowToast("Telegram-прокси остановился. Проверьте журнал.");
+        });
 
         UpdateStrategyDetails();
         UpdateVisualState();
+        UpdateTelegramVisualState();
         SetActiveNavigation(DashboardNav);
         _initializing = false;
     }
@@ -70,7 +90,7 @@ public partial class MainWindow : Window
     private async void Window_Loaded(object sender, RoutedEventArgs e)
     {
         CreateTrayIcon();
-        AddLog("Lumen 1.0.0 запущен.");
+        AddLog("Lumen 2.0.0 запущен: YouTube, Discord и Telegram.");
         AddLog($"Пакет движка: {_engine.EngineDirectory}");
 
         if (_background)
@@ -81,6 +101,10 @@ public partial class MainWindow : Window
         if (_settings.AutoConnect)
         {
             await StartEngineAsync();
+        }
+        if (_settings.TelegramAutoConnect)
+        {
+            await StartTelegramEngineAsync();
         }
     }
 
@@ -200,12 +224,14 @@ public partial class MainWindow : Window
 
         DashboardPage.Visibility = page == "Dashboard" ? Visibility.Visible : Visibility.Collapsed;
         StrategiesPage.Visibility = page == "Strategies" ? Visibility.Visible : Visibility.Collapsed;
+        TelegramPage.Visibility = page == "Telegram" ? Visibility.Visible : Visibility.Collapsed;
         LogsPage.Visibility = page == "Logs" ? Visibility.Visible : Visibility.Collapsed;
         AboutPage.Visibility = page == "About" ? Visibility.Visible : Visibility.Collapsed;
 
         (PageTitle.Text, PageSubtitle.Text) = page switch
         {
-            "Strategies" => ("Стратегии", "Подбор параметров для вашего провайдера"),
+            "Strategies" => ("YouTube / Discord", "Стратегии обхода для вашего провайдера"),
+            "Telegram" => ("Telegram", "Локальный MTProto WebSocket-прокси"),
             "Logs" => ("Журнал", "Диагностика и события"),
             "About" => ("О программе", "Информация и компоненты"),
             _ => ("Главная", "Управление соединением")
@@ -215,7 +241,7 @@ public partial class MainWindow : Window
 
     private void SetActiveNavigation(Button active)
     {
-        foreach (var button in new[] { DashboardNav, StrategiesNav, LogsNav, AboutNav })
+        foreach (var button in new[] { DashboardNav, StrategiesNav, TelegramNav, LogsNav, AboutNav })
         {
             var selected = ReferenceEquals(button, active);
             button.Background = selected ? Brush("#FF292747") : System.Windows.Media.Brushes.Transparent;
@@ -297,7 +323,142 @@ public partial class MainWindow : Window
 
         _settings.AutoConnect = AutoConnectToggle.IsChecked == true;
         _settings.MinimizeToTray = TrayToggle.IsChecked == true;
+        _settings.TelegramAutoConnect = TelegramAutoConnectToggle.IsChecked == true;
         SaveSettings();
+    }
+
+    private async Task StartTelegramEngineAsync()
+    {
+        if (_telegramBusy || _telegramEngine.IsRunning)
+        {
+            return;
+        }
+        _telegramBusy = true;
+        TelegramPowerButton.IsEnabled = false;
+        TelegramStatusText.Text = "Запускаем прокси…";
+        try
+        {
+            await _telegramEngine.StartAsync(_settings);
+            AddLog("Telegram-прокси активирован.");
+        }
+        catch (Exception ex)
+        {
+            AddLog($"Ошибка Telegram-прокси: {ex.Message}");
+            ShowToast(ex.Message);
+        }
+        finally
+        {
+            _telegramBusy = false;
+            UpdateTelegramVisualState();
+        }
+    }
+
+    private async Task StopTelegramEngineAsync()
+    {
+        if (_telegramBusy)
+        {
+            return;
+        }
+        _telegramBusy = true;
+        TelegramPowerButton.IsEnabled = false;
+        try
+        {
+            await Task.Run(_telegramEngine.Stop);
+        }
+        catch (Exception ex)
+        {
+            AddLog($"Ошибка остановки Telegram-прокси: {ex.Message}");
+        }
+        finally
+        {
+            _telegramBusy = false;
+            UpdateTelegramVisualState();
+        }
+    }
+
+    private void UpdateTelegramVisualState()
+    {
+        var running = _telegramEngine.IsRunning;
+        TelegramStatusText.Text = running ? "Прокси активен" : "Прокси отключён";
+        TelegramHeroTitle.Text = running ? "Telegram можно подключать" : "Telegram готов к подключению";
+        TelegramStatusDot.Fill = running ? Brush("#FF42D6B5") : Brush("#FF9AA7B8");
+        TelegramPowerButton.Content = running ? "Остановить прокси" : "Включить прокси";
+        TelegramPowerButton.IsEnabled = !_telegramBusy;
+        ConnectTelegramButton.IsEnabled = !_telegramBusy;
+    }
+
+    private async void TelegramPowerButton_Click(object sender, RoutedEventArgs e)
+    {
+        if (_telegramEngine.IsRunning)
+        {
+            await StopTelegramEngineAsync();
+        }
+        else
+        {
+            await StartTelegramEngineAsync();
+        }
+    }
+
+    private async void ConnectTelegram_Click(object sender, RoutedEventArgs e)
+    {
+        if (!_telegramEngine.IsRunning)
+        {
+            await StartTelegramEngineAsync();
+        }
+        if (!_telegramEngine.IsRunning)
+        {
+            return;
+        }
+        try
+        {
+            _telegram.Connect(_settings);
+            AddLog("Ссылка Telegram-прокси открыта.");
+            ShowToast("Подтвердите добавление прокси в Telegram Desktop.");
+        }
+        catch (Exception ex)
+        {
+            AddLog($"Не удалось открыть Telegram: {ex.Message}");
+        }
+    }
+
+    private void OpenTelegram_Click(object sender, RoutedEventArgs e) => _telegram.OpenTelegram();
+
+    private void CopyTelegramLink_Click(object sender, RoutedEventArgs e)
+    {
+        Clipboard.SetText(TelegramService.BuildProxyLink(_settings));
+        ShowToast("Ссылка Telegram-прокси скопирована.");
+    }
+
+    private async void TelegramTransport_Changed(object sender, RoutedEventArgs e)
+    {
+        if (_initializing)
+        {
+            return;
+        }
+        _settings.TelegramUseCloudflareFallback = CloudflareToggle.IsChecked == true;
+        _settings.TelegramUseHttp2 = Http2Toggle.IsChecked == true;
+        SaveSettings();
+        if (_telegramEngine.IsRunning && !_telegramBusy)
+        {
+            await StopTelegramEngineAsync();
+            await StartTelegramEngineAsync();
+        }
+    }
+
+    private async void TelegramTestButton_Click(object sender, RoutedEventArgs e)
+    {
+        if (_telegramTesting)
+        {
+            return;
+        }
+        _telegramTesting = true;
+        TelegramTestButton.IsEnabled = false;
+        TelegramLocalTestStatus.Text = "Проверяем…";
+        var available = await _telegramEngine.CheckEndpointAsync(_settings);
+        TelegramLocalTestStatus.Text = available ? $"Порт {_settings.TelegramPort} отвечает" : "Прокси недоступен";
+        TelegramLocalTestStatus.Foreground = available ? Brush("#FF42D6B5") : Brush("#FFFF7D87");
+        _telegramTesting = false;
+        TelegramTestButton.IsEnabled = true;
     }
 
     private void SaveSettings()
@@ -356,6 +517,8 @@ public partial class MainWindow : Window
     private void OpenYouTube_Click(object sender, RoutedEventArgs e) => OpenUrl("https://www.youtube.com/");
 
     private void OpenUpstream_Click(object sender, RoutedEventArgs e) => OpenUrl("https://github.com/Flowseal/zapret-discord-youtube/");
+
+    private void OpenTelegramUpstream_Click(object sender, RoutedEventArgs e) => OpenUrl("https://github.com/Flowseal/tg-ws-proxy");
 
     private void OpenUrl(string url)
     {
@@ -453,6 +616,7 @@ public partial class MainWindow : Window
         var menu = new System.Windows.Forms.ContextMenuStrip();
         menu.Items.Add("Открыть Lumen", null, (_, _) => Dispatcher.Invoke(RestoreWindow));
         menu.Items.Add("YouTube", null, (_, _) => Dispatcher.Invoke(() => OpenUrl("https://www.youtube.com/")));
+        menu.Items.Add("Telegram Desktop", null, (_, _) => Dispatcher.Invoke(_telegram.OpenTelegram));
         menu.Items.Add(new System.Windows.Forms.ToolStripSeparator());
         menu.Items.Add("Выход", null, (_, _) => Dispatcher.Invoke(ExitApplication));
 
@@ -483,6 +647,7 @@ public partial class MainWindow : Window
 
         _notifyIcon?.Dispose();
         _engine.Dispose();
+        _telegramEngine.Dispose();
         SaveSettings();
     }
 

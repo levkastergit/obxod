@@ -22,6 +22,7 @@ public partial class App : System.Windows.Application
         {
             var settingsStore = new SettingsStore();
             var settings = settingsStore.Load();
+            settingsStore.Save(settings);
             var engine = new EngineManager();
             var window = new MainWindow(engine, settingsStore, settings, e.Args.Contains("--background", StringComparer.OrdinalIgnoreCase));
             MainWindow = window;

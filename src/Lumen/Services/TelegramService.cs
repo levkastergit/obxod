@@ -1,8 +1,8 @@
 using System.Diagnostics;
 using System.IO;
-using LumenTelegram.Models;
+using Lumen.Models;
 
-namespace LumenTelegram.Services;
+namespace Lumen.Services;
 
 public sealed class TelegramService
 {
@@ -23,7 +23,7 @@ public sealed class TelegramService
     public void Connect(AppSettings settings) => OpenUrl(BuildProxyLink(settings));
 
     public static string BuildProxyLink(AppSettings settings) =>
-        $"tg://proxy?server={Uri.EscapeDataString(settings.Host)}&port={settings.Port}&secret=dd{settings.Secret}";
+        $"tg://proxy?server={Uri.EscapeDataString(settings.TelegramHost)}&port={settings.TelegramPort}&secret=dd{settings.TelegramSecret}";
 
     private static string? FindTelegram()
     {
