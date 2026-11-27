@@ -1,0 +1,25 @@
+Lumen YouTube TV is a modified version of ByeDPIAndroid.
+
+Upstream application source:
+https://github.com/dovecoteescapee/ByeDPIAndroid
+Version: 1.2.0
+License: GNU General Public License v3.0 (see LICENSE)
+
+ByeDPI native engine:
+https://github.com/hufrea/byedpi
+Version: 0.13
+Source revision: 078842b084853bc30f33eaaec7acc510cf67e560
+
+hev-socks5-tunnel:
+https://github.com/heiher/hev-socks5-tunnel
+Source revision: 677bb4530cfc867cd44d88d298960c8d8d9fbfad
+
+The native libraries in app/src/main/jniLibs are unmodified libraries extracted from:
+https://github.com/dovecoteescapee/ByeDPIAndroid/releases/download/v1.2.0/byedpi-1.2.0.apk
+
+Modifications for Lumen YouTube TV:
+- Android TV interface in Russian.
+- Automatic startup and YouTube launch.
+- VPN routes only installed YouTube application packages.
+- Automatic ByeDPI strategy profile.
+- New application identifier, icons and TV banner.

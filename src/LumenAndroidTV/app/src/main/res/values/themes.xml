@@ -1,0 +1,14 @@
+<resources>
+    <style name="Theme.ByeDPI" parent="Theme.MaterialComponents.NoActionBar">
+        <item name="colorPrimary">#8B7CFF</item>
+        <item name="colorPrimaryVariant">#5F50D8</item>
+        <item name="colorOnPrimary">#FFFFFF</item>
+        <item name="colorSecondary">#42D6B5</item>
+        <item name="colorSecondaryVariant">#28A88F</item>
+        <item name="colorOnSecondary">#0C1018</item>
+        <item name="android:colorBackground">#0C1018</item>
+        <item name="android:statusBarColor">#0C1018</item>
+        <item name="android:windowBackground">#0C1018</item>
+        <item name="android:windowNoTitle">true</item>
+    </style>
+</resources>
