@@ -1,0 +1,490 @@
+using System.Diagnostics;
+using System.IO;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Input;
+using System.Windows.Media;
+using System.Windows.Threading;
+using Lumen.Models;
+using Lumen.Services;
+using Button = System.Windows.Controls.Button;
+using Clipboard = System.Windows.Clipboard;
+using Color = System.Windows.Media.Color;
+using ColorConverter = System.Windows.Media.ColorConverter;
+
+namespace Lumen;
+
+public partial class MainWindow : Window
+{
+    private readonly EngineManager _engine;
+    private readonly SettingsStore _settingsStore;
+    private readonly AppSettings _settings;
+    private readonly StartupManager _startupManager = new();
+    private readonly ConnectivityTester _connectivityTester = new();
+    private readonly IReadOnlyList<StrategyInfo> _strategies;
+    private readonly bool _background;
+    private readonly List<string> _logs = [];
+    private readonly string _logFilePath = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Lumen", "lumen.log");
+    private readonly DispatcherTimer _toastTimer;
+    private System.Windows.Forms.NotifyIcon? _notifyIcon;
+    private bool _initializing = true;
+    private bool _allowClose;
+    private bool _isBusy;
+    private bool _isTesting;
+
+    public MainWindow(EngineManager engine, SettingsStore settingsStore, AppSettings settings, bool background)
+    {
+        _engine = engine;
+        _settingsStore = settingsStore;
+        _settings = settings;
+        _background = background;
+        InitializeComponent();
+
+        _strategies = _engine.LoadStrategies();
+        StrategyList.ItemsSource = _strategies;
+        StrategyList.SelectedItem = _strategies.FirstOrDefault(item => item.Id.Equals(_settings.SelectedStrategy, StringComparison.OrdinalIgnoreCase)) ?? _strategies[0];
+        AutoStartToggle.IsChecked = _settings.RunAtStartup;
+        AutoConnectToggle.IsChecked = _settings.AutoConnect;
+        TrayToggle.IsChecked = _settings.MinimizeToTray;
+
+        _toastTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(4) };
+        _toastTimer.Tick += (_, _) =>
+        {
+            _toastTimer.Stop();
+            Toast.Visibility = Visibility.Collapsed;
+        };
+
+        _engine.LogReceived += AddLog;
+        _engine.UnexpectedExit += () => Dispatcher.BeginInvoke(() =>
+        {
+            UpdateVisualState();
+            ShowToast("Движок остановился. Попробуйте другую стратегию или проверьте журнал.");
+        });
+
+        UpdateStrategyDetails();
+        UpdateVisualState();
+        SetActiveNavigation(DashboardNav);
+        _initializing = false;
+    }
+
+    private async void Window_Loaded(object sender, RoutedEventArgs e)
+    {
+        CreateTrayIcon();
+        AddLog("Lumen 1.0.0 запущен.");
+        AddLog($"Пакет движка: {_engine.EngineDirectory}");
+
+        if (_background)
+        {
+            HideToTray();
+        }
+
+        if (_settings.AutoConnect)
+        {
+            await StartEngineAsync();
+        }
+    }
+
+    private StrategyInfo SelectedStrategy => (StrategyInfo)StrategyList.SelectedItem;
+
+    private async Task StartEngineAsync()
+    {
+        if (_isBusy || _engine.IsRunning)
+        {
+            return;
+        }
+
+        SetBusy(true, "Запускаем движок…");
+        try
+        {
+            await _engine.StartAsync(SelectedStrategy);
+            AddLog("Обход активирован.");
+        }
+        catch (Exception ex)
+        {
+            AddLog($"Ошибка запуска: {ex.Message}");
+            ShowToast(ex.Message);
+        }
+        finally
+        {
+            SetBusy(false);
+        }
+    }
+
+    private async Task StopEngineAsync()
+    {
+        if (_isBusy)
+        {
+            return;
+        }
+
+        SetBusy(true, "Останавливаем движок…");
+        try
+        {
+            await Task.Run(_engine.Stop);
+        }
+        catch (Exception ex)
+        {
+            AddLog($"Ошибка остановки: {ex.Message}");
+            ShowToast(ex.Message);
+        }
+        finally
+        {
+            SetBusy(false);
+        }
+    }
+
+    private async void PowerButton_Click(object sender, RoutedEventArgs e)
+    {
+        if (_engine.IsRunning)
+        {
+            await StopEngineAsync();
+        }
+        else
+        {
+            await StartEngineAsync();
+        }
+    }
+
+    private void SetBusy(bool busy, string? message = null)
+    {
+        _isBusy = busy;
+        PowerButton.IsEnabled = !busy;
+        StrategyList.IsEnabled = !busy;
+        if (busy && message is not null)
+        {
+            StatusText.Text = message;
+            HeroTitle.Text = "Настраиваем соединение";
+            HeroDescription.Text = "Это займёт всего несколько секунд.";
+            StatusDot.Fill = Brush("#FFF2B86B");
+        }
+        else
+        {
+            UpdateVisualState();
+        }
+    }
+
+    private void UpdateVisualState()
+    {
+        var running = _engine.IsRunning;
+        if (running)
+        {
+            StatusText.Text = "Обход активен";
+            HeroTitle.Text = "Обход активирован";
+            HeroDescription.Text = "Движок работает. Проверьте доступность YouTube и Discord или откройте сайт в браузере.";
+            SidebarStatusText.Text = "Работает";
+            SidebarStatusDot.Fill = Brush("#FF42D6B5");
+            StatusDot.Fill = Brush("#FF42D6B5");
+            PowerButton.Background = Brush("#FF28A88F");
+        }
+        else
+        {
+            StatusText.Text = "Обход отключён";
+            HeroTitle.Text = "Всё готово к запуску";
+            HeroDescription.Text = "Нажмите кнопку, чтобы запустить обход DPI-блокировок для YouTube и Discord.";
+            SidebarStatusText.Text = "Остановлен";
+            SidebarStatusDot.Fill = Brush("#FF69778A");
+            StatusDot.Fill = Brush("#FF9AA7B8");
+            PowerButton.Background = Brush("#FF7465E8");
+        }
+
+        PowerButton.IsEnabled = !_isBusy;
+        StrategyList.IsEnabled = !_isBusy;
+    }
+
+    private void Navigation_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is not Button button || button.Tag is not string page)
+        {
+            return;
+        }
+
+        DashboardPage.Visibility = page == "Dashboard" ? Visibility.Visible : Visibility.Collapsed;
+        StrategiesPage.Visibility = page == "Strategies" ? Visibility.Visible : Visibility.Collapsed;
+        LogsPage.Visibility = page == "Logs" ? Visibility.Visible : Visibility.Collapsed;
+        AboutPage.Visibility = page == "About" ? Visibility.Visible : Visibility.Collapsed;
+
+        (PageTitle.Text, PageSubtitle.Text) = page switch
+        {
+            "Strategies" => ("Стратегии", "Подбор параметров для вашего провайдера"),
+            "Logs" => ("Журнал", "Диагностика и события"),
+            "About" => ("О программе", "Информация и компоненты"),
+            _ => ("Главная", "Управление соединением")
+        };
+        SetActiveNavigation(button);
+    }
+
+    private void SetActiveNavigation(Button active)
+    {
+        foreach (var button in new[] { DashboardNav, StrategiesNav, LogsNav, AboutNav })
+        {
+            var selected = ReferenceEquals(button, active);
+            button.Background = selected ? Brush("#FF292747") : System.Windows.Media.Brushes.Transparent;
+            button.Foreground = selected ? Brush("#FFBEB5FF") : Brush("#FF8D99AB");
+        }
+    }
+
+    private async void StrategyList_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (_initializing || StrategyList.SelectedItem is not StrategyInfo strategy)
+        {
+            return;
+        }
+
+        _settings.SelectedStrategy = strategy.Id;
+        SelectedStrategyText.Text = strategy.DisplayName;
+        SaveSettings();
+        UpdateStrategyDetails();
+        AddLog($"Выбрана стратегия: {strategy.DisplayName}.");
+
+        if (_engine.IsRunning && !_isBusy)
+        {
+            AddLog("Перезапуск движка с новой стратегией.");
+            await StopEngineAsync();
+            await StartEngineAsync();
+        }
+    }
+
+    private void UpdateStrategyDetails()
+    {
+        if (StrategyList.SelectedItem is not StrategyInfo strategy)
+        {
+            return;
+        }
+
+        SelectedStrategyText.Text = strategy.DisplayName;
+        StrategyDetailsTitle.Text = strategy.DisplayName;
+        StrategyDescription.Text = strategy.Description;
+        StrategyFileName.Text = Path.GetFileName(strategy.FilePath);
+    }
+
+    private async void AutoStart_Changed(object sender, RoutedEventArgs e)
+    {
+        if (_initializing)
+        {
+            return;
+        }
+
+        var desired = AutoStartToggle.IsChecked == true;
+        AutoStartToggle.IsEnabled = false;
+        try
+        {
+            await _startupManager.SetEnabledAsync(desired);
+            _settings.RunAtStartup = desired;
+            SaveSettings();
+            AddLog(desired ? "Автозапуск Windows включён." : "Автозапуск Windows отключён.");
+            ShowToast(desired ? "Lumen будет запускаться вместе с Windows." : "Автозапуск отключён.");
+        }
+        catch (Exception ex)
+        {
+            _initializing = true;
+            AutoStartToggle.IsChecked = !desired;
+            _initializing = false;
+            AddLog($"Не удалось изменить автозапуск: {ex.Message}");
+            ShowToast(ex.Message);
+        }
+        finally
+        {
+            AutoStartToggle.IsEnabled = true;
+        }
+    }
+
+    private void Setting_Changed(object sender, RoutedEventArgs e)
+    {
+        if (_initializing)
+        {
+            return;
+        }
+
+        _settings.AutoConnect = AutoConnectToggle.IsChecked == true;
+        _settings.MinimizeToTray = TrayToggle.IsChecked == true;
+        SaveSettings();
+    }
+
+    private void SaveSettings()
+    {
+        try
+        {
+            _settingsStore.Save(_settings);
+        }
+        catch (Exception ex)
+        {
+            AddLog($"Не удалось сохранить настройки: {ex.Message}");
+        }
+    }
+
+    private async void TestButton_Click(object sender, RoutedEventArgs e)
+    {
+        if (_isTesting)
+        {
+            return;
+        }
+
+        _isTesting = true;
+        TestButton.IsEnabled = false;
+        YouTubeStatus.Text = "Проверяем…";
+        DiscordStatus.Text = "Проверяем…";
+        YouTubeStatus.Foreground = Brush("#FFF2B86B");
+        DiscordStatus.Foreground = Brush("#FFF2B86B");
+        AddLog("Начата проверка доступа.");
+
+        try
+        {
+            var youtube = _connectivityTester.CheckAsync("YouTube", "https://www.youtube.com/", CancellationToken.None);
+            var discord = _connectivityTester.CheckAsync("Discord", "https://discord.com/", CancellationToken.None);
+            var results = await Task.WhenAll(youtube, discord);
+            ShowConnectionResult(YouTubeStatus, results[0]);
+            ShowConnectionResult(DiscordStatus, results[1]);
+            foreach (var result in results)
+            {
+                AddLog($"{result.Name}: {(result.IsReachable ? "доступен" : "недоступен")} · {result.Details}");
+            }
+        }
+        finally
+        {
+            _isTesting = false;
+            TestButton.IsEnabled = true;
+        }
+    }
+
+    private void ShowConnectionResult(TextBlock target, ConnectionResult result)
+    {
+        target.Text = result.IsReachable ? result.Details : "Нет ответа";
+        target.Foreground = result.IsReachable ? Brush("#FF42D6B5") : Brush("#FFFF7D87");
+        target.ToolTip = result.Details;
+    }
+
+    private void OpenYouTube_Click(object sender, RoutedEventArgs e) => OpenUrl("https://www.youtube.com/");
+
+    private void OpenUpstream_Click(object sender, RoutedEventArgs e) => OpenUrl("https://github.com/Flowseal/zapret-discord-youtube/");
+
+    private void OpenUrl(string url)
+    {
+        Process.Start(new ProcessStartInfo(url) { UseShellExecute = true });
+    }
+
+    private void AddLog(string message)
+    {
+        if (!Dispatcher.CheckAccess())
+        {
+            Dispatcher.BeginInvoke(() => AddLog(message));
+            return;
+        }
+
+        _logs.Add($"[{DateTime.Now:HH:mm:ss}] {message}");
+        if (_logs.Count > 500)
+        {
+            _logs.RemoveAt(0);
+        }
+
+        LogTextBox.Text = string.Join(Environment.NewLine, _logs);
+        LogTextBox.ScrollToEnd();
+        try
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(_logFilePath)!);
+            File.AppendAllText(_logFilePath, _logs[^1] + Environment.NewLine);
+        }
+        catch
+        {
+        }
+    }
+
+    private void ClearLogs_Click(object sender, RoutedEventArgs e)
+    {
+        _logs.Clear();
+        LogTextBox.Clear();
+    }
+
+    private void CopyLogs_Click(object sender, RoutedEventArgs e)
+    {
+        Clipboard.SetText(LogTextBox.Text);
+        ShowToast("Журнал скопирован в буфер обмена.");
+    }
+
+    private void ShowToast(string message)
+    {
+        if (!Dispatcher.CheckAccess())
+        {
+            Dispatcher.BeginInvoke(() => ShowToast(message));
+            return;
+        }
+
+        ToastText.Text = message;
+        Toast.Visibility = Visibility.Visible;
+        _toastTimer.Stop();
+        _toastTimer.Start();
+    }
+
+    private void TitleBar_MouseLeftButtonDown(object sender, MouseButtonEventArgs e)
+    {
+        if (e.LeftButton == MouseButtonState.Pressed)
+        {
+            DragMove();
+        }
+    }
+
+    private void Minimize_Click(object sender, RoutedEventArgs e) => WindowState = WindowState.Minimized;
+
+    private void Close_Click(object sender, RoutedEventArgs e) => Close();
+
+    private void Window_StateChanged(object? sender, EventArgs e)
+    {
+        if (WindowState == WindowState.Minimized && _settings.MinimizeToTray)
+        {
+            Dispatcher.BeginInvoke(HideToTray);
+        }
+    }
+
+    private void HideToTray()
+    {
+        ShowInTaskbar = false;
+        Hide();
+    }
+
+    private void RestoreWindow()
+    {
+        ShowInTaskbar = true;
+        Show();
+        WindowState = WindowState.Normal;
+        Activate();
+    }
+
+    private void CreateTrayIcon()
+    {
+        var menu = new System.Windows.Forms.ContextMenuStrip();
+        menu.Items.Add("Открыть Lumen", null, (_, _) => Dispatcher.Invoke(RestoreWindow));
+        menu.Items.Add("YouTube", null, (_, _) => Dispatcher.Invoke(() => OpenUrl("https://www.youtube.com/")));
+        menu.Items.Add(new System.Windows.Forms.ToolStripSeparator());
+        menu.Items.Add("Выход", null, (_, _) => Dispatcher.Invoke(ExitApplication));
+
+        _notifyIcon = new System.Windows.Forms.NotifyIcon
+        {
+            Text = "Lumen — управление соединением",
+            Icon = System.Drawing.Icon.ExtractAssociatedIcon(Environment.ProcessPath!),
+            Visible = true,
+            ContextMenuStrip = menu
+        };
+        _notifyIcon.DoubleClick += (_, _) => Dispatcher.Invoke(RestoreWindow);
+    }
+
+    private void ExitApplication()
+    {
+        _allowClose = true;
+        Close();
+    }
+
+    private void Window_Closing(object? sender, System.ComponentModel.CancelEventArgs e)
+    {
+        if (!_allowClose && _settings.MinimizeToTray)
+        {
+            e.Cancel = true;
+            HideToTray();
+            return;
+        }
+
+        _notifyIcon?.Dispose();
+        _engine.Dispose();
+        SaveSettings();
+    }
+
+    private static SolidColorBrush Brush(string color) => new((Color)ColorConverter.ConvertFromString(color));
+}
