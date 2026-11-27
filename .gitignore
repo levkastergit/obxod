@@ -2,4 +2,5 @@
 **/obj/
 dist/
 artifacts/
+.build/
 .upstream*/
