@@ -90,7 +90,7 @@ public partial class MainWindow : Window
     private async void Window_Loaded(object sender, RoutedEventArgs e)
     {
         CreateTrayIcon();
-        AddLog("Lumen 2.0.1 запущен: YouTube, Discord и Telegram.");
+        AddLog("Lumen 2.0.2 запущен: YouTube, Discord и Telegram.");
         AddLog($"Пакет движка: {_engine.EngineDirectory}");
 
         if (_background)
