@@ -23,6 +23,7 @@ public partial class MainWindow : Window
     private readonly ConnectivityTester _connectivityTester = new();
     private readonly TelegramProxyEngineManager _telegramEngine = new();
     private readonly TelegramService _telegram = new();
+    private readonly NetworkCompatibilityManager _networkCompatibility = new();
     private readonly IReadOnlyList<StrategyInfo> _strategies;
     private readonly bool _background;
     private readonly List<string> _logs = [];
@@ -50,6 +51,7 @@ public partial class MainWindow : Window
         AutoStartToggle.IsChecked = _settings.RunAtStartup;
         AutoConnectToggle.IsChecked = _settings.AutoConnect;
         TrayToggle.IsChecked = _settings.MinimizeToTray;
+        MtuCompatibilityToggle.IsChecked = _settings.MtuCompatibility;
         TelegramAutoConnectToggle.IsChecked = _settings.TelegramAutoConnect;
         CloudflareToggle.IsChecked = _settings.TelegramUseCloudflareFallback;
         Http2Toggle.IsChecked = _settings.TelegramUseHttp2;
@@ -90,8 +92,20 @@ public partial class MainWindow : Window
     private async void Window_Loaded(object sender, RoutedEventArgs e)
     {
         CreateTrayIcon();
-        AddLog("Lumen 2.0.2 запущен: YouTube, Discord и Telegram.");
+        AddLog("Lumen 2.1.0 запущен: YouTube, Discord и Telegram.");
         AddLog($"Пакет движка: {_engine.EngineDirectory}");
+        if (_settings.MtuCompatibility)
+        {
+            try
+            {
+                await _networkCompatibility.ApplyAsync(_settings);
+                AddLog("Включена совместимость PPPoE: MTU 1492.");
+            }
+            catch (Exception ex)
+            {
+                AddLog($"Не удалось установить MTU: {ex.Message}");
+            }
+        }
 
         if (_background)
         {
@@ -461,6 +475,44 @@ public partial class MainWindow : Window
         TelegramTestButton.IsEnabled = true;
     }
 
+    private async void MtuCompatibility_Changed(object sender, RoutedEventArgs e)
+    {
+        if (_initializing)
+        {
+            return;
+        }
+        var enabled = MtuCompatibilityToggle.IsChecked == true;
+        MtuCompatibilityToggle.IsEnabled = false;
+        try
+        {
+            if (enabled)
+            {
+                await _networkCompatibility.ApplyAsync(_settings);
+                AddLog("Совместимость PPPoE включена: MTU 1492.");
+            }
+            else
+            {
+                await _networkCompatibility.RestoreAsync(_settings);
+                AddLog($"Совместимость PPPoE отключена. MTU восстановлен: {_settings.MtuOriginal}.");
+            }
+            _settings.MtuCompatibility = enabled;
+            SaveSettings();
+            ShowToast(enabled ? "MTU 1492 применён. Повторите загрузку сохранения в игре." : "Исходный MTU восстановлен.");
+        }
+        catch (Exception ex)
+        {
+            _initializing = true;
+            MtuCompatibilityToggle.IsChecked = !enabled;
+            _initializing = false;
+            AddLog($"Ошибка настройки MTU: {ex.Message}");
+            ShowToast(ex.Message);
+        }
+        finally
+        {
+            MtuCompatibilityToggle.IsEnabled = true;
+        }
+    }
+
     private void SaveSettings()
     {
         try
@@ -646,6 +698,17 @@ public partial class MainWindow : Window
         }
 
         _notifyIcon?.Dispose();
+        if (_settings.MtuCompatibility)
+        {
+            try
+            {
+                _networkCompatibility.RestoreAsync(_settings).GetAwaiter().GetResult();
+            }
+            catch (Exception ex)
+            {
+                AddLog($"Не удалось восстановить MTU: {ex.Message}");
+            }
+        }
         _engine.Dispose();
         _telegramEngine.Dispose();
         SaveSettings();

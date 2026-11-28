@@ -198,7 +198,17 @@
                         <StackPanel>
                             <TextBlock Text="YouTube и Discord" FontSize="28" FontWeight="Bold" />
                             <TextBlock Text="Если соединение не работает, выберите другой вариант. При активном обходе движок перезапустится автоматически." FontSize="12" Foreground="{StaticResource MutedBrush}" Margin="0,7,0,18" LineHeight="19" />
-                            <Border Style="{StaticResource Card}" Padding="12" Height="355">
+                            <Border Style="{StaticResource Card}" Padding="16" Margin="0,0,0,12">
+                                <Grid>
+                                    <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
+                                    <StackPanel>
+                                        <TextBlock Text="Совместимость PPPoE / игр" FontSize="13" FontWeight="SemiBold" />
+                                        <TextBlock Text="MTU 1492 для Revolution Idle и сетей, где полные пакеты зависают. Прежний MTU восстанавливается при выключении." FontSize="10" Foreground="{StaticResource MutedBrush}" Margin="0,4,14,0" LineHeight="16" />
+                                    </StackPanel>
+                                    <CheckBox x:Name="MtuCompatibilityToggle" Grid.Column="1" Style="{StaticResource ToggleSwitch}" VerticalAlignment="Center" Checked="MtuCompatibility_Changed" Unchecked="MtuCompatibility_Changed" />
+                                </Grid>
+                            </Border>
+                            <Border Style="{StaticResource Card}" Padding="12" Height="300">
                                 <ListBox x:Name="StrategyList" DisplayMemberPath="DisplayName" SelectionChanged="StrategyList_SelectionChanged" />
                             </Border>
                             <Border Style="{StaticResource Card}" Margin="0,16,0,0" Padding="20">
@@ -289,7 +299,7 @@
                                         <Border Width="58" Height="58" CornerRadius="17" Background="{StaticResource LogoBrush}"><TextBlock Text="L" FontSize="30" FontWeight="Bold" HorizontalAlignment="Center" VerticalAlignment="Center" /></Border>
                                         <StackPanel Margin="16,3,0,0">
                                             <TextBlock Text="Lumen" FontSize="22" FontWeight="Bold" />
-                                            <TextBlock Text="Версия 2.0.2 · Windows x64" FontSize="11" Foreground="{StaticResource MutedBrush}" Margin="0,5,0,0" />
+                                            <TextBlock Text="Версия 2.1.0 · Windows x64" FontSize="11" Foreground="{StaticResource MutedBrush}" Margin="0,5,0,0" />
                                         </StackPanel>
                                     </StackPanel>
                                     <TextBlock Text="YouTube, Discord и Telegram объединены в одном приложении. Lumen управляет обоими сетевыми движками, общими настройками, автозапуском и работой в трее." FontSize="12" Foreground="#FFAAB5C4" LineHeight="20" Margin="0,22,0,0" />

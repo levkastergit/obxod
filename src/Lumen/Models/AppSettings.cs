@@ -14,4 +14,6 @@ public sealed class AppSettings
     public bool TelegramAutoConnect { get; set; } = true;
     public bool TelegramUseCloudflareFallback { get; set; } = true;
     public bool TelegramUseHttp2 { get; set; } = true;
+    public bool MtuCompatibility { get; set; }
+    public int MtuOriginal { get; set; } = 1500;
 }
