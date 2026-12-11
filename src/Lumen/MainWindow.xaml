@@ -49,6 +49,12 @@
                                 <TextBlock Text="Telegram" VerticalAlignment="Center" />
                             </StackPanel>
                         </Button>
+                        <Button x:Name="RevoIdleNav" Style="{StaticResource NavButton}" Tag="RevoIdle" Click="Navigation_Click">
+                            <StackPanel Orientation="Horizontal">
+                                <TextBlock Text="◎" FontFamily="Segoe UI Symbol" FontSize="20" Width="30" VerticalAlignment="Center" />
+                                <TextBlock Text="Revo Idle" VerticalAlignment="Center" />
+                            </StackPanel>
+                        </Button>
                         <Button x:Name="LogsNav" Style="{StaticResource NavButton}" Tag="Logs" Click="Navigation_Click">
                             <StackPanel Orientation="Horizontal">
                                 <TextBlock Text="▤" FontFamily="Segoe UI Symbol" FontSize="18" Width="30" VerticalAlignment="Center" />
@@ -267,6 +273,32 @@
                             </Border>
                         </StackPanel>
                     </ScrollViewer>
+
+                    <StackPanel x:Name="RevoIdlePage" Visibility="Collapsed">
+                        <TextBlock Text="Подключение к Revolution Idle" FontSize="28" FontWeight="Bold" />
+                        <TextBlock Text="Lumen проверяет доступ к игровому серверу и службе времени с этого компьютера. Вход в аккаунт и загрузку сохранения можно проверить в самой игре." FontSize="12" Foreground="{StaticResource MutedBrush}" Margin="0,7,0,18" LineHeight="19" />
+                        <Border Style="{StaticResource Card}">
+                            <StackPanel>
+                                <TextBlock x:Name="RevoIdleSummary" Text="Готово к проверке" FontSize="17" FontWeight="SemiBold" />
+                                <Grid Margin="0,18,0,18">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" /><ColumnDefinition Width="1.5*" />
+                                    </Grid.ColumnDefinitions>
+                                    <Grid.RowDefinitions>
+                                        <RowDefinition Height="Auto" /><RowDefinition Height="Auto" />
+                                    </Grid.RowDefinitions>
+                                    <TextBlock Text="Игровой сервер" FontSize="13" />
+                                    <TextBlock x:Name="RevoServerStatus" Grid.Column="1" Text="Не проверено" TextAlignment="Right" FontSize="12" />
+                                    <TextBlock Grid.Row="1" Text="Служба времени" FontSize="13" Margin="0,12,0,0" />
+                                    <TextBlock x:Name="RevoTimeStatus" Grid.Row="1" Grid.Column="1" Text="Не проверено" TextAlignment="Right" FontSize="12" Margin="0,12,0,0" />
+                                </Grid>
+                                <StackPanel Orientation="Horizontal">
+                                    <Button x:Name="RevoIdleTestButton" Style="{StaticResource AccentButton}" Content="Проверить ещё раз" Click="RevoIdleTestButton_Click" />
+                                    <TextBlock x:Name="RevoIdleCheckedAt" FontSize="11" Foreground="{StaticResource MutedBrush}" VerticalAlignment="Center" Margin="14,0,0,0" />
+                                </StackPanel>
+                            </StackPanel>
+                        </Border>
+                    </StackPanel>
 
                     <Grid x:Name="LogsPage" Visibility="Collapsed">
                         <Grid.RowDefinitions>

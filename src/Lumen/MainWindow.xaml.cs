@@ -229,7 +229,7 @@ public partial class MainWindow : Window
         StrategyList.IsEnabled = !_isBusy;
     }
 
-    private void Navigation_Click(object sender, RoutedEventArgs e)
+    private async void Navigation_Click(object sender, RoutedEventArgs e)
     {
         if (sender is not Button button || button.Tag is not string page)
         {
@@ -239,6 +239,7 @@ public partial class MainWindow : Window
         DashboardPage.Visibility = page == "Dashboard" ? Visibility.Visible : Visibility.Collapsed;
         StrategiesPage.Visibility = page == "Strategies" ? Visibility.Visible : Visibility.Collapsed;
         TelegramPage.Visibility = page == "Telegram" ? Visibility.Visible : Visibility.Collapsed;
+        RevoIdlePage.Visibility = page == "RevoIdle" ? Visibility.Visible : Visibility.Collapsed;
         LogsPage.Visibility = page == "Logs" ? Visibility.Visible : Visibility.Collapsed;
         AboutPage.Visibility = page == "About" ? Visibility.Visible : Visibility.Collapsed;
 
@@ -246,16 +247,21 @@ public partial class MainWindow : Window
         {
             "Strategies" => ("YouTube / Discord", "Стратегии обхода для вашего провайдера"),
             "Telegram" => ("Telegram", "Локальный MTProto WebSocket-прокси"),
+            "RevoIdle" => ("Revo Idle", "Диагностика подключения"),
             "Logs" => ("Журнал", "Диагностика и события"),
             "About" => ("О программе", "Информация и компоненты"),
             _ => ("Главная", "Управление соединением")
         };
         SetActiveNavigation(button);
+        if (page == "RevoIdle")
+        {
+            await CheckRevoIdleAsync();
+        }
     }
 
     private void SetActiveNavigation(Button active)
     {
-        foreach (var button in new[] { DashboardNav, StrategiesNav, TelegramNav, LogsNav, AboutNav })
+        foreach (var button in new[] { DashboardNav, StrategiesNav, TelegramNav, RevoIdleNav, LogsNav, AboutNav })
         {
             var selected = ReferenceEquals(button, active);
             button.Background = selected ? Brush("#FF292747") : System.Windows.Media.Brushes.Transparent;
@@ -564,6 +570,54 @@ public partial class MainWindow : Window
         target.Text = result.IsReachable ? result.Details : "Нет ответа";
         target.Foreground = result.IsReachable ? Brush("#FF42D6B5") : Brush("#FFFF7D87");
         target.ToolTip = result.Details;
+    }
+
+    private async void RevoIdleTestButton_Click(object sender, RoutedEventArgs e) => await CheckRevoIdleAsync();
+
+    private async Task CheckRevoIdleAsync()
+    {
+        if (!RevoIdleTestButton.IsEnabled)
+        {
+            return;
+        }
+
+        RevoIdleTestButton.IsEnabled = false;
+        RevoIdleSummary.Text = "Проверяем соединение…";
+        RevoIdleCheckedAt.Text = string.Empty;
+        foreach (var status in new[] { RevoServerStatus, RevoTimeStatus })
+        {
+            status.Text = "Проверяем…";
+            status.Foreground = (System.Windows.Media.Brush)FindResource("MutedBrush");
+            status.ToolTip = null;
+        }
+
+        try
+        {
+            var results = await Task.WhenAll(RevoIdleTester.CheckServerAsync(), RevoIdleTester.CheckTimeAsync());
+            var server = results[0];
+            var time = results[1];
+            ShowRevoIdleResult(RevoServerStatus, server);
+            ShowRevoIdleResult(RevoTimeStatus, time);
+            RevoIdleSummary.Text = (server.IsReachable, time.IsReachable) switch
+            {
+                (true, true) => "Серверы доступны. Можно запускать игру.",
+                (true, false) => "Игровой сервер доступен. Возможны проблемы с синхронизацией времени.",
+                _ => "Связь с игровым сервером не подтверждена."
+            };
+            RevoIdleCheckedAt.Text = $"Проверено в {DateTime.Now:HH:mm:ss}";
+        }
+        finally
+        {
+            RevoIdleTestButton.IsEnabled = true;
+        }
+    }
+
+    private void ShowRevoIdleResult(TextBlock status, ConnectionResult result)
+    {
+        status.Text = result.Details;
+        status.ToolTip = result.Name;
+        status.Foreground = result.IsReachable ? Brush("#FF42D6B5") : Brush("#FFFF7D87");
+        AddLog($"Revo Idle · {result.Name} · {result.Details}");
     }
 
     private void OpenYouTube_Click(object sender, RoutedEventArgs e) => OpenUrl("https://www.youtube.com/");
