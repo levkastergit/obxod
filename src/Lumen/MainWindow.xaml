@@ -162,6 +162,16 @@
                                             </StackPanel>
                                             <TextBlock x:Name="DiscordStatus" Grid.Column="1" Text="Не проверено" FontSize="11" Foreground="{StaticResource MutedBrush}" VerticalAlignment="Center" />
                                         </Grid>
+                                        <Grid Margin="0,11,0,0">
+                                            <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
+                                            <StackPanel Orientation="Horizontal">
+                                                <Border Width="27" Height="27" CornerRadius="8" Background="#333BD8AC" Margin="0,0,10,0"><TextBlock Text="R" FontSize="12" FontWeight="Bold" Foreground="#FF42D6B5" HorizontalAlignment="Center" VerticalAlignment="Center" /></Border>
+                                                <TextBlock Text="Revolution Idle" FontSize="12" VerticalAlignment="Center" />
+                                            </StackPanel>
+                                            <TextBlock x:Name="QuickRevo" Grid.Column="1" Text="Не проверено" FontSize="11" Foreground="{StaticResource MutedBrush}" VerticalAlignment="Center" />
+                                        </Grid>
+                                        <Button x:Name="SearchButton" Style="{StaticResource AccentButton}" Content="Автопоиск обхода" Margin="0,16,0,0" Click="Search_Click" />
+                                        <TextBlock x:Name="SearchInfo" Text="YouTube и Discord · проверка стратегий" FontSize="11" Margin="0,7,0,0" Foreground="{StaticResource MutedBrush}" />
                                         <Button Style="{StaticResource GhostButton}" Content="Открыть YouTube в браузере  ↗" Margin="0,16,0,0" Padding="12,8" FontSize="11" Click="OpenYouTube_Click" />
                                     </StackPanel>
                                 </Border>
@@ -229,7 +239,7 @@
 
                     <ScrollViewer x:Name="TelegramPage" Visibility="Collapsed" VerticalScrollBarVisibility="Auto">
                         <StackPanel>
-                            <TextBlock Text="Telegram Desktop" FontSize="28" FontWeight="Bold" />
+                            <TextBlock Text="Telegram" FontSize="28" FontWeight="Bold" />
                             <TextBlock Text="Локальный MTProto → WebSocket мост в том же приложении" FontSize="12" Foreground="{StaticResource MutedBrush}" Margin="0,7,0,18" />
                             <Grid>
                                 <Grid.ColumnDefinitions><ColumnDefinition Width="1.1*" /><ColumnDefinition Width="*" /></Grid.ColumnDefinitions>
@@ -244,6 +254,14 @@
                                         <Button x:Name="TelegramPowerButton" Style="{StaticResource AccentButton}" Content="Включить прокси" Margin="0,20,0,8" Click="TelegramPowerButton_Click" />
                                         <Button x:Name="ConnectTelegramButton" Style="{StaticResource GhostButton}" Content="Подключить Telegram  ↗" Margin="0,0,0,8" Click="ConnectTelegram_Click" />
                                         <Button Style="{StaticResource GhostButton}" Content="Открыть Telegram Desktop" Click="OpenTelegram_Click" />
+                                        <Button x:Name="PhoneButton" Style="{StaticResource AccentButton}" Content="Подключить телефон" Margin="0,14,0,0" Click="Phone_Click" />
+                                        <StackPanel x:Name="PhonePanel" Visibility="Collapsed">
+                                            <TextBlock x:Name="PhoneHint" FontSize="12" Margin="0,12,0,10" />
+                                            <ComboBox x:Name="Networks" Padding="6" TextElement.Foreground="Black" />
+                                            <Button x:Name="ShareButton" Style="{StaticResource GhostButton}" Content="Включить доступ и показать QR-код" FontSize="11" Click="Share_Click" Margin="0,8,0,0" />
+                                            <Image x:Name="PhoneQR" Width="220" Height="220" Visibility="Collapsed" RenderOptions.BitmapScalingMode="NearestNeighbor" />
+                                            <TextBox x:Name="PhoneLink" IsReadOnly="True" Visibility="Collapsed" TextWrapping="Wrap" FontSize="10" Margin="0,10,0,0" />
+                                        </StackPanel>
                                         <TextBlock x:Name="TelegramInstallStatus" Text="" FontSize="10" Foreground="{StaticResource MutedBrush}" HorizontalAlignment="Center" Margin="0,10,0,0" />
                                     </StackPanel>
                                 </Border>
@@ -331,7 +349,7 @@
                                         <Border Width="58" Height="58" CornerRadius="17" Background="{StaticResource LogoBrush}"><TextBlock Text="L" FontSize="30" FontWeight="Bold" HorizontalAlignment="Center" VerticalAlignment="Center" /></Border>
                                         <StackPanel Margin="16,3,0,0">
                                             <TextBlock Text="Lumen" FontSize="22" FontWeight="Bold" />
-                                            <TextBlock Text="Версия 2.1.0 · Windows x64" FontSize="11" Foreground="{StaticResource MutedBrush}" Margin="0,5,0,0" />
+                                            <TextBlock Text="Версия 2.2.0 · Windows x64" FontSize="11" Foreground="{StaticResource MutedBrush}" Margin="0,5,0,0" />
                                         </StackPanel>
                                     </StackPanel>
                                     <TextBlock Text="YouTube, Discord и Telegram объединены в одном приложении. Lumen управляет обоими сетевыми движками, общими настройками, автозапуском и работой в трее." FontSize="12" Foreground="#FFAAB5C4" LineHeight="20" Margin="0,22,0,0" />

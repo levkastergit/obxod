@@ -11,9 +11,9 @@
     <ApplicationIcon>Resources\Lumen.ico</ApplicationIcon>
     <AssemblyName>Lumen</AssemblyName>
     <RootNamespace>Lumen</RootNamespace>
-    <Version>2.1.0</Version>
-    <AssemblyVersion>2.1.0.0</AssemblyVersion>
-    <FileVersion>2.1.0.0</FileVersion>
+    <Version>2.2.0</Version>
+    <AssemblyVersion>2.2.0.0</AssemblyVersion>
+    <FileVersion>2.2.0.0</FileVersion>
     <Product>Lumen</Product>
     <Description>YouTube, Discord и Telegram в одном приложении</Description>
   </PropertyGroup>
@@ -22,6 +22,10 @@
     <EmbeddedResource Include="Resources\engine.zip" LogicalName="Lumen.Resources.engine.zip" />
     <EmbeddedResource Include="Resources\telegram-engine.zip" LogicalName="Lumen.Resources.telegram-engine.zip" />
     <Resource Include="Resources\Lumen.ico" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="QRCoder" Version="1.7.0" />
   </ItemGroup>
 
 </Project>

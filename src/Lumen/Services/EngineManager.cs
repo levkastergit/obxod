@@ -276,7 +276,7 @@ public sealed class EngineManager : IDisposable
         LogReceived?.Invoke(_lastEngineMessage);
     }
 
-    private static bool HasConflicts()
+    internal static bool HasConflicts()
     {
         foreach (var name in new[] { "winws2", "winws" })
         {

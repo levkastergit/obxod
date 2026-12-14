@@ -92,7 +92,7 @@ public partial class MainWindow : Window
     private async void Window_Loaded(object sender, RoutedEventArgs e)
     {
         CreateTrayIcon();
-        AddLog("Lumen 2.1.0 запущен: YouTube, Discord и Telegram.");
+        AddLog("Lumen 2.2.0 запущен: YouTube, Discord и Telegram.");
         AddLog($"Пакет движка: {_engine.EngineDirectory}");
         if (_settings.MtuCompatibility)
         {
@@ -186,6 +186,8 @@ public partial class MainWindow : Window
     private void SetBusy(bool busy, string? message = null)
     {
         _isBusy = busy;
+        SearchButton.IsEnabled = _search != null || (!busy && !_isTesting);
+        TestButton.IsEnabled = !_isTesting && !busy;
         PowerButton.IsEnabled = !busy;
         StrategyList.IsEnabled = !busy;
         if (busy && message is not null)
@@ -383,6 +385,7 @@ public partial class MainWindow : Window
         TelegramPowerButton.IsEnabled = false;
         try
         {
+            ClosePhone();
             await Task.Run(_telegramEngine.Stop);
         }
         catch (Exception ex)
@@ -399,6 +402,8 @@ public partial class MainWindow : Window
     private void UpdateTelegramVisualState()
     {
         var running = _telegramEngine.IsRunning;
+        if (!running && _relay != null) ClosePhone();
+        PhoneButton.IsEnabled = !_telegramBusy;
         TelegramStatusText.Text = running ? "Прокси активен" : "Прокси отключён";
         TelegramHeroTitle.Text = running ? "Telegram можно подключать" : "Telegram готов к подключению";
         TelegramStatusDot.Fill = running ? Brush("#FF42D6B5") : Brush("#FF9AA7B8");
@@ -539,6 +544,9 @@ public partial class MainWindow : Window
         }
 
         _isTesting = true;
+        SearchButton.IsEnabled = false;
+        QuickRevo.Text = "Проверяем…";
+        QuickRevo.Foreground = Brush("#FFF2B86B");
         TestButton.IsEnabled = false;
         YouTubeStatus.Text = "Проверяем…";
         DiscordStatus.Text = "Проверяем…";
@@ -550,7 +558,11 @@ public partial class MainWindow : Window
         {
             var youtube = _connectivityTester.CheckAsync("YouTube", "https://www.youtube.com/", CancellationToken.None);
             var discord = _connectivityTester.CheckAsync("Discord", "https://discord.com/", CancellationToken.None);
-            var results = await Task.WhenAll(youtube, discord);
+            var results = await Task.WhenAll(youtube, discord, RevoIdleTester.CheckServerAsync(), RevoIdleTester.CheckTimeAsync());
+            var ok = results[2].IsReachable && results[3].IsReachable;
+            QuickRevo.Text = ok ? "Доступно · 2/2" : results[2].IsReachable || results[3].IsReachable ? "Частично · 1/2" : "Нет ответа";
+            QuickRevo.Foreground = Brush(ok ? "#FF42D6B5" : QuickRevo.Text.Contains("1/2") ? "#FFF2B86B" : "#FFFF7D87");
+            QuickRevo.ToolTip = $"Сервер — {results[2].Details}\nВремя — {results[3].Details}";
             ShowConnectionResult(YouTubeStatus, results[0]);
             ShowConnectionResult(DiscordStatus, results[1]);
             foreach (var result in results)
@@ -561,7 +573,8 @@ public partial class MainWindow : Window
         finally
         {
             _isTesting = false;
-            TestButton.IsEnabled = true;
+            TestButton.IsEnabled = !_isBusy;
+            SearchButton.IsEnabled = !_isBusy;
         }
     }
 
@@ -751,6 +764,9 @@ public partial class MainWindow : Window
             return;
         }
 
+        _closing = true;
+        _search?.Cancel();
+        ClosePhone();
         _notifyIcon?.Dispose();
         if (_settings.MtuCompatibility)
         {
