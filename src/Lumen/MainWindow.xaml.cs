@@ -92,7 +92,7 @@ public partial class MainWindow : Window
     private async void Window_Loaded(object sender, RoutedEventArgs e)
     {
         CreateTrayIcon();
-        AddLog("Lumen 2.1.0 запущен: YouTube, Discord и Telegram.");
+        AddLog("Lumen 2.2.1 запущен: YouTube, Discord и Telegram.");
         AddLog($"Пакет движка: {_engine.EngineDirectory}");
         if (_settings.MtuCompatibility)
         {
@@ -186,6 +186,9 @@ public partial class MainWindow : Window
     private void SetBusy(bool busy, string? message = null)
     {
         _isBusy = busy;
+        GameSearchButton.IsEnabled = _search != null || (!busy && !_isTesting && RevoIdleTestButton.IsEnabled);
+        SearchButton.IsEnabled = _search != null || (!busy && !_isTesting);
+        TestButton.IsEnabled = !_isTesting && !busy;
         PowerButton.IsEnabled = !busy;
         StrategyList.IsEnabled = !busy;
         if (busy && message is not null)
@@ -229,7 +232,7 @@ public partial class MainWindow : Window
         StrategyList.IsEnabled = !_isBusy;
     }
 
-    private void Navigation_Click(object sender, RoutedEventArgs e)
+    private async void Navigation_Click(object sender, RoutedEventArgs e)
     {
         if (sender is not Button button || button.Tag is not string page)
         {
@@ -239,6 +242,7 @@ public partial class MainWindow : Window
         DashboardPage.Visibility = page == "Dashboard" ? Visibility.Visible : Visibility.Collapsed;
         StrategiesPage.Visibility = page == "Strategies" ? Visibility.Visible : Visibility.Collapsed;
         TelegramPage.Visibility = page == "Telegram" ? Visibility.Visible : Visibility.Collapsed;
+        RevoIdlePage.Visibility = page == "RevoIdle" ? Visibility.Visible : Visibility.Collapsed;
         LogsPage.Visibility = page == "Logs" ? Visibility.Visible : Visibility.Collapsed;
         AboutPage.Visibility = page == "About" ? Visibility.Visible : Visibility.Collapsed;
 
@@ -246,16 +250,21 @@ public partial class MainWindow : Window
         {
             "Strategies" => ("YouTube / Discord", "Стратегии обхода для вашего провайдера"),
             "Telegram" => ("Telegram", "Локальный MTProto WebSocket-прокси"),
+            "RevoIdle" => ("Revo Idle", "Диагностика подключения"),
             "Logs" => ("Журнал", "Диагностика и события"),
             "About" => ("О программе", "Информация и компоненты"),
             _ => ("Главная", "Управление соединением")
         };
         SetActiveNavigation(button);
+        if (page == "RevoIdle")
+        {
+            await CheckRevoIdleAsync();
+        }
     }
 
     private void SetActiveNavigation(Button active)
     {
-        foreach (var button in new[] { DashboardNav, StrategiesNav, TelegramNav, LogsNav, AboutNav })
+        foreach (var button in new[] { DashboardNav, StrategiesNav, TelegramNav, RevoIdleNav, LogsNav, AboutNav })
         {
             var selected = ReferenceEquals(button, active);
             button.Background = selected ? Brush("#FF292747") : System.Windows.Media.Brushes.Transparent;
@@ -377,6 +386,7 @@ public partial class MainWindow : Window
         TelegramPowerButton.IsEnabled = false;
         try
         {
+            ClosePhone();
             await Task.Run(_telegramEngine.Stop);
         }
         catch (Exception ex)
@@ -393,6 +403,8 @@ public partial class MainWindow : Window
     private void UpdateTelegramVisualState()
     {
         var running = _telegramEngine.IsRunning;
+        if (!running && _relay != null) ClosePhone();
+        PhoneButton.IsEnabled = !_telegramBusy;
         TelegramStatusText.Text = running ? "Прокси активен" : "Прокси отключён";
         TelegramHeroTitle.Text = running ? "Telegram можно подключать" : "Telegram готов к подключению";
         TelegramStatusDot.Fill = running ? Brush("#FF42D6B5") : Brush("#FF9AA7B8");
@@ -533,6 +545,9 @@ public partial class MainWindow : Window
         }
 
         _isTesting = true;
+        GameSearchButton.IsEnabled = SearchButton.IsEnabled = false;
+        QuickRevo.Text = "Проверяем…";
+        QuickRevo.Foreground = Brush("#FFF2B86B");
         TestButton.IsEnabled = false;
         YouTubeStatus.Text = "Проверяем…";
         DiscordStatus.Text = "Проверяем…";
@@ -544,7 +559,8 @@ public partial class MainWindow : Window
         {
             var youtube = _connectivityTester.CheckAsync("YouTube", "https://www.youtube.com/", CancellationToken.None);
             var discord = _connectivityTester.CheckAsync("Discord", "https://discord.com/", CancellationToken.None);
-            var results = await Task.WhenAll(youtube, discord);
+            var results = await Task.WhenAll(youtube, discord, RevoIdleTester.CheckServerAsync(), RevoIdleTester.CheckTimeAsync());
+            ShowGameChecks(results[2], results[3]);
             ShowConnectionResult(YouTubeStatus, results[0]);
             ShowConnectionResult(DiscordStatus, results[1]);
             foreach (var result in results)
@@ -555,7 +571,9 @@ public partial class MainWindow : Window
         finally
         {
             _isTesting = false;
-            TestButton.IsEnabled = true;
+            TestButton.IsEnabled = !_isBusy;
+            GameSearchButton.IsEnabled = !_isBusy && RevoIdleTestButton.IsEnabled;
+            SearchButton.IsEnabled = !_isBusy;
         }
     }
 
@@ -564,6 +582,63 @@ public partial class MainWindow : Window
         target.Text = result.IsReachable ? result.Details : "Нет ответа";
         target.Foreground = result.IsReachable ? Brush("#FF42D6B5") : Brush("#FFFF7D87");
         target.ToolTip = result.Details;
+    }
+
+    private async void RevoIdleTestButton_Click(object sender, RoutedEventArgs e) => await CheckRevoIdleAsync();
+
+    private async Task CheckRevoIdleAsync()
+    {
+        if (_isBusy || _isTesting || !RevoIdleTestButton.IsEnabled)
+        {
+            return;
+        }
+
+        GameSearchButton.IsEnabled = RevoIdleTestButton.IsEnabled = false;
+        RevoIdleSummary.Text = "Проверяем соединение…";
+        RevoIdleCheckedAt.Text = string.Empty;
+        foreach (var status in new[] { RevoServerStatus, RevoTimeStatus })
+        {
+            status.Text = "Проверяем…";
+            status.Foreground = (System.Windows.Media.Brush)FindResource("MutedBrush");
+            status.ToolTip = null;
+        }
+
+        try
+        {
+            var results = await Task.WhenAll(RevoIdleTester.CheckServerAsync(), RevoIdleTester.CheckTimeAsync());
+            ShowGameChecks(results[0], results[1]);
+        }
+        finally
+        {
+            RevoIdleTestButton.IsEnabled = true;
+            GameSearchButton.IsEnabled = !_isBusy && !_isTesting;
+        }
+    }
+
+    private void ShowGameChecks(ConnectionResult server, ConnectionResult time)
+    {
+        ShowRevoIdleResult(RevoServerStatus, server);
+        ShowRevoIdleResult(RevoTimeStatus, time);
+        var (label, color, summary) = (server.IsReachable, time.IsReachable) switch
+        {
+            (true, true) => ("Доступно · 2/2", "#FF42D6B5", "Оба сервиса ответили. Загрузку сохранения проверьте в игре."),
+            (true, false) => ("Сбой времени · 1/2", "#FFF2B86B", $"Служба времени — {time.Details}"),
+            (false, true) => ("Сбой сервера · 1/2", "#FFF2B86B", $"Игровой сервер — {server.Details}"),
+            _ => ("Нет ответа · 0/2", "#FFFF7D87", "Оба сервиса недоступны.")
+        };
+        QuickRevo.Text = label;
+        QuickRevo.Foreground = Brush(color);
+        QuickRevo.ToolTip = $"Сервер — {server.Details}\nВремя — {time.Details}";
+        RevoIdleSummary.Text = summary;
+        RevoIdleCheckedAt.Text = $"Проверено в {DateTime.Now:HH:mm:ss}";
+    }
+
+    private void ShowRevoIdleResult(TextBlock status, ConnectionResult result)
+    {
+        status.Text = result.Details;
+        status.ToolTip = result.Name;
+        status.Foreground = result.IsReachable ? Brush("#FF42D6B5") : Brush("#FFFF7D87");
+        AddLog($"Revo Idle · {result.Name} · {result.Details}");
     }
 
     private void OpenYouTube_Click(object sender, RoutedEventArgs e) => OpenUrl("https://www.youtube.com/");
@@ -697,6 +772,9 @@ public partial class MainWindow : Window
             return;
         }
 
+        _closing = true;
+        _search?.Cancel();
+        ClosePhone();
         _notifyIcon?.Dispose();
         if (_settings.MtuCompatibility)
         {

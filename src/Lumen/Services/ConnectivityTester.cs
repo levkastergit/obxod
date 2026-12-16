@@ -14,7 +14,10 @@ public sealed class ConnectivityTester
             client.DefaultRequestHeaders.UserAgent.ParseAdd("Mozilla/5.0 Lumen/1.0");
             using var response = await client.GetAsync(url, HttpCompletionOption.ResponseHeadersRead, cancellationToken);
             var elapsed = (int)(DateTime.UtcNow - startedAt).TotalMilliseconds;
-            return new ConnectionResult(name, true, $"{(int)response.StatusCode} · {elapsed} мс");
+            var final = response.RequestMessage?.RequestUri;
+            bool valid = response.IsSuccessStatusCode && final?.Scheme == "https" &&
+                (final.Host == new Uri(url).Host || (name == "YouTube" && final.Host == "consent.youtube.com"));
+            return new ConnectionResult(name, valid, $"{(int)response.StatusCode} · {elapsed} мс");
         }
         catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
         {

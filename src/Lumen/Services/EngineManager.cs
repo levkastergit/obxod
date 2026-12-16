@@ -199,6 +199,8 @@ public sealed class EngineManager : IDisposable
     private void EnsureUserLists()
     {
         var lists = Path.Combine(EngineDirectory, "lists");
+        // Keep application domains separate from user edits, including on existing installs.
+        File.WriteAllText(Path.Combine(lists, "list-lumen-revo.txt"), "revo.wsonigaming.com\r\n");
         var defaults = new Dictionary<string, string>
         {
             ["list-general-user.txt"] = "# Never leave this file empty\r\ndomain.example.abc\r\n",
@@ -258,6 +260,8 @@ public sealed class EngineManager : IDisposable
         }
 
         return command.ToString()
+            .Replace("--hostlist=\"%LISTS%list-general-user.txt\"",
+                "--hostlist=\"%LISTS%list-general-user.txt\" --hostlist=\"%LISTS%list-lumen-revo.txt\"", StringComparison.OrdinalIgnoreCase)
             .Replace("%BIN%", BinDirectory + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase)
             .Replace("%LISTS%", Path.Combine(EngineDirectory, "lists") + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase)
             .Replace("%LUA%", Path.Combine(EngineDirectory, "lua") + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase)
@@ -276,7 +280,7 @@ public sealed class EngineManager : IDisposable
         LogReceived?.Invoke(_lastEngineMessage);
     }
 
-    private static bool HasConflicts()
+    internal static bool HasConflicts()
     {
         foreach (var name in new[] { "winws2", "winws" })
         {
