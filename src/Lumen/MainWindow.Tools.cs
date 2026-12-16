@@ -84,25 +84,28 @@ public partial class MainWindow
         if (_search != null)
         {
             _search.Cancel();
-            SearchButton.Content = "Отменяем…";
-            SearchButton.IsEnabled = false;
+            GameSearchButton.Content = SearchButton.Content = "Отменяем…";
+            GameSearchButton.IsEnabled = SearchButton.IsEnabled = false;
             return;
         }
         if (_isBusy || _isTesting) return;
 
+        bool game = sender == GameSearchButton;
+        var info = game ? GameSearchInfo : SearchInfo;
         using var search = _search = new CancellationTokenSource();
         var original = SelectedStrategy;
         bool running = _engine.IsRunning;
         bool found = false;
         SetBusy(true, "Автопоиск обхода…");
-        SearchButton.Content = "Отменить поиск";
+        GameSearchButton.Content = SearchButton.Content = game ? "Отменить поиск для игры" : "Отменить поиск YouTube и Discord";
+        RevoIdleTestButton.IsEnabled = false;
         int index = 0;
         try
         {
             foreach (var strategy in _strategies.OrderByDescending(s => s == original))
             {
                 search.Token.ThrowIfCancellationRequested();
-                SearchInfo.Text = $"{++index} из {_strategies.Count} · {strategy.DisplayName}";
+                info.Text = $"{++index} из {_strategies.Count} · {strategy.DisplayName}";
                 if (index > 1 && _engine.IsRunning) _engine.Stop();
                 try
                 {
@@ -117,41 +120,71 @@ public partial class MainWindow
                 search.Token.ThrowIfCancellationRequested();
                 using var timeout = CancellationTokenSource.CreateLinkedTokenSource(search.Token);
                 timeout.CancelAfter(TimeSpan.FromSeconds(6));
-                var checks = await Task.WhenAll(
-                    _connectivityTester.CheckAsync("YouTube", "https://www.youtube.com/", timeout.Token),
-                    _connectivityTester.CheckAsync("Discord", "https://discord.com/api/v10/gateway", timeout.Token));
+                var checks = game
+                    ? await Task.WhenAll(RevoIdleTester.CheckServerAsync(timeout.Token), RevoIdleTester.CheckTimeAsync(timeout.Token))
+                    : await Task.WhenAll(
+                        _connectivityTester.CheckAsync("YouTube", "https://www.youtube.com/", timeout.Token),
+                        _connectivityTester.CheckAsync("Discord", "https://discord.com/api/v10/gateway", timeout.Token));
                 search.Token.ThrowIfCancellationRequested();
-                ShowConnectionResult(YouTubeStatus, checks[0]);
-                ShowConnectionResult(DiscordStatus, checks[1]);
-                AddLog($"{strategy.DisplayName} · YouTube — {checks[0].Details} · Discord — {checks[1].Details}");
+                if (game)
+                {
+                    ShowGameChecks(checks[0], checks[1]);
+                    AddLog($"{strategy.DisplayName} · Revolution Idle · сервер — {checks[0].Details} · время — {checks[1].Details}");
+                    if (checks.Any(check => check.Details == "Ошибка DNS"))
+                    {
+                        info.Text = "Ошибка DNS. Проверьте разрешение имени сервера в сети и повторите поиск.";
+                        return;
+                    }
+                }
+                else
+                {
+                    ShowConnectionResult(YouTubeStatus, checks[0]);
+                    ShowConnectionResult(DiscordStatus, checks[1]);
+                    AddLog($"{strategy.DisplayName} · YouTube — {checks[0].Details} · Discord — {checks[1].Details}");
+                }
                 if (!_engine.IsRunning || !checks.All(r => r.IsReachable)) continue;
                 StrategyList.SelectedItem = strategy;
                 _settings.SelectedStrategy = strategy.Id;
                 SaveSettings();
                 found = true;
-                SearchInfo.Text = $"Оба сервиса ответили · {strategy.DisplayName}";
+                if (game && index > 1)
+                {
+                    YouTubeStatus.Text = DiscordStatus.Text = "Не проверено";
+                    YouTubeStatus.Foreground = DiscordStatus.Foreground = Brush("#FF8D99AB");
+                    YouTubeStatus.ToolTip = DiscordStatus.ToolTip = null;
+                }
+                info.Text = $"Оба сервиса ответили · {strategy.DisplayName}";
                 return;
             }
-            SearchInfo.Text = "Не удалось подключиться к обоим сервисам.";
+            info.Text = "Не удалось подключиться к обоим сервисам.";
         }
-        catch (OperationCanceledException) { SearchInfo.Text = "Поиск отменён."; }
-        catch (Exception ex) { SearchInfo.Text = ex.Message; }
+        catch (OperationCanceledException) { info.Text = "Поиск отменён."; }
+        catch (Exception ex) { info.Text = ex.Message; }
         finally
         {
-            SearchButton.IsEnabled = false;
+            GameSearchButton.IsEnabled = SearchButton.IsEnabled = false;
             if (!found && !_closing)
             {
                 try
                 {
                     if (_engine.IsRunning && (!running || index > 1)) _engine.Stop();
                     if (running && !_engine.IsRunning) await _engine.StartAsync(original);
+                    if (game && !_closing)
+                    {
+                        RevoIdleSummary.Text = "Проверяем исходное подключение…";
+                        using var retry = new CancellationTokenSource(TimeSpan.FromSeconds(6));
+                        var restored = await Task.WhenAll(RevoIdleTester.CheckServerAsync(retry.Token), RevoIdleTester.CheckTimeAsync(retry.Token));
+                        ShowGameChecks(restored[0], restored[1]);
+                    }
                     YouTubeStatus.Text = DiscordStatus.Text = "Не проверено";
                     YouTubeStatus.Foreground = DiscordStatus.Foreground = Brush("#FF8D99AB");
                     YouTubeStatus.ToolTip = DiscordStatus.ToolTip = null;
                 }
-                catch (Exception ex) { SearchInfo.Text = $"Не удалось вернуть стратегию. {ex.Message}"; }
+                catch (Exception ex) { info.Text = $"Не удалось вернуть стратегию. {ex.Message}"; }
             }
             _search = null;
+            GameSearchButton.Content = "Автопоиск для Revolution Idle";
+            RevoIdleTestButton.IsEnabled = true;
             SearchButton.Content = "Автопоиск обхода";
             SetBusy(false);
         }

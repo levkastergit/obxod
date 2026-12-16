@@ -7,25 +7,25 @@ namespace Lumen.Services;
 
 internal static class RevoIdleTester
 {
-    private static readonly HttpClient Client = new(new HttpClientHandler { AllowAutoRedirect = false, UseCookies = false })
+    private static readonly HttpClient Client = new(new SocketsHttpHandler { PooledConnectionLifetime = TimeSpan.Zero, AllowAutoRedirect = false, UseCookies = false })
     {
         Timeout = TimeSpan.FromSeconds(12),
         MaxResponseContentBufferSize = 8192
     };
 
-    public static Task<ConnectionResult> CheckServerAsync() =>
-        CheckAsync(new Uri("https://revo.wsonigaming.com/healthcheck"), root => !root.EnumerateObject().Any());
+    public static Task<ConnectionResult> CheckServerAsync(CancellationToken token = default) =>
+        CheckAsync(new Uri("https://revo.wsonigaming.com/healthcheck"), root => !root.EnumerateObject().Any(), token);
 
-    public static Task<ConnectionResult> CheckTimeAsync() =>
+    public static Task<ConnectionResult> CheckTimeAsync(CancellationToken token = default) =>
         CheckAsync(new Uri("https://time.onigaming.com/"), root =>
-            root.TryGetProperty("dateTime", out var time) && time.ValueKind == JsonValueKind.String && time.TryGetDateTime(out _));
+            root.TryGetProperty("dateTime", out var time) && time.ValueKind == JsonValueKind.String && time.TryGetDateTime(out _), token);
 
-    private static async Task<ConnectionResult> CheckAsync(Uri endpoint, Func<JsonElement, bool> isExpected)
+    private static async Task<ConnectionResult> CheckAsync(Uri endpoint, Func<JsonElement, bool> isExpected, CancellationToken token)
     {
         var timer = Stopwatch.StartNew();
         try
         {
-            using var response = await Client.GetAsync(endpoint).ConfigureAwait(false);
+            using var response = await Client.GetAsync(endpoint, token).ConfigureAwait(false);
             if (response.StatusCode != HttpStatusCode.OK)
             {
                 return new(endpoint.Host, false, $"HTTP {(int)response.StatusCode}");
