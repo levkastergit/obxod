@@ -141,16 +141,20 @@ public sealed class EngineManager : IDisposable
             if (!process.HasExited)
             {
                 process.Kill(true);
-                process.WaitForExit(5000);
+                if (!process.WaitForExit(5000))
+                    throw new TimeoutException("Движок ещё работает. Повторите отключение.");
             }
 
             LogReceived?.Invoke("Движок остановлен.");
         }
         finally
         {
-            _process = null;
             _stopping = false;
-            process.Dispose();
+            if (process.HasExited)
+            {
+                _process = null;
+                process.Dispose();
+            }
         }
     }
 

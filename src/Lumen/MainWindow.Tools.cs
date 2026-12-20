@@ -104,6 +104,7 @@ public partial class MainWindow
         {
             foreach (var strategy in _strategies.OrderByDescending(s => s == original))
             {
+                if (_settings.MtuCompatibility) await _networkCompatibility.ApplyAsync(_settings);
                 search.Token.ThrowIfCancellationRequested();
                 info.Text = $"{++index} из {_strategies.Count} · {strategy.DisplayName}";
                 if (index > 1 && _engine.IsRunning) _engine.Stop();
@@ -182,6 +183,7 @@ public partial class MainWindow
                 }
                 catch (Exception ex) { info.Text = $"Не удалось вернуть стратегию. {ex.Message}"; }
             }
+            await RestoreIfStoppedAsync();
             _search = null;
             GameSearchButton.Content = "Автопоиск для Revolution Idle";
             RevoIdleTestButton.IsEnabled = true;

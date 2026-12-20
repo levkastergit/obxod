@@ -16,4 +16,7 @@ public sealed class AppSettings
     public bool TelegramUseHttp2 { get; set; } = true;
     public bool MtuCompatibility { get; set; }
     public int MtuOriginal { get; set; } = 1500;
+    public string VpnAddress { get; set; } = "";
+    public string ManagedExitId { get; set; } = "";
+    public string ManagedServerIp { get; set; } = "";
 }

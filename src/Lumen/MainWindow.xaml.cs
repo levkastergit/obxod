@@ -70,8 +70,10 @@ public partial class MainWindow : Window
         };
 
         _engine.LogReceived += AddLog;
-        _engine.UnexpectedExit += () => Dispatcher.BeginInvoke(() =>
+        _engine.UnexpectedExit += () => Dispatcher.InvokeAsync(async () =>
         {
+            if (_isBusy || _closing || _engine.IsRunning) return;
+            await StopEngineAsync();
             UpdateVisualState();
             ShowToast("Движок остановился. Попробуйте другую стратегию или проверьте журнал.");
         });
@@ -92,20 +94,10 @@ public partial class MainWindow : Window
     private async void Window_Loaded(object sender, RoutedEventArgs e)
     {
         CreateTrayIcon();
-        AddLog("Lumen 2.2.1 запущен: YouTube, Discord и Telegram.");
+        AddLog("Lumen 3.4.0 запущен.");
         AddLog($"Пакет движка: {_engine.EngineDirectory}");
-        if (_settings.MtuCompatibility)
-        {
-            try
-            {
-                await _networkCompatibility.ApplyAsync(_settings);
-                AddLog("Включена совместимость PPPoE: MTU 1492.");
-            }
-            catch (Exception ex)
-            {
-                AddLog($"Не удалось установить MTU: {ex.Message}");
-            }
-        }
+        VpnAddress.Text = _settings.VpnAddress;
+        _ = RefreshVpnAsync();
 
         if (_background)
         {
@@ -116,7 +108,7 @@ public partial class MainWindow : Window
         {
             await StartEngineAsync();
         }
-        if (_settings.TelegramAutoConnect)
+        if (!_closing && _settings.TelegramAutoConnect)
         {
             await StartTelegramEngineAsync();
         }
@@ -126,7 +118,7 @@ public partial class MainWindow : Window
 
     private async Task StartEngineAsync()
     {
-        if (_isBusy || _engine.IsRunning)
+        if (_closing || _isBusy || _engine.IsRunning)
         {
             return;
         }
@@ -134,12 +126,14 @@ public partial class MainWindow : Window
         SetBusy(true, "Запускаем движок…");
         try
         {
+            if (_settings.MtuCompatibility) await _networkCompatibility.ApplyAsync(_settings);
             await _engine.StartAsync(SelectedStrategy);
             AddLog("Обход активирован.");
         }
         catch (Exception ex)
         {
             AddLog($"Ошибка запуска: {ex.Message}");
+            await RestoreIfStoppedAsync();
             ShowToast(ex.Message);
         }
         finally
@@ -159,6 +153,7 @@ public partial class MainWindow : Window
         try
         {
             await Task.Run(_engine.Stop);
+            await _networkCompatibility.RestoreAsync(_settings);
         }
         catch (Exception ex)
         {
@@ -173,8 +168,9 @@ public partial class MainWindow : Window
 
     private async void PowerButton_Click(object sender, RoutedEventArgs e)
     {
-        if (_engine.IsRunning)
+        if (_engine.IsRunning || _networkCompatibility.Applied)
         {
+            AutoConnectToggle.IsChecked = false;
             await StopEngineAsync();
         }
         else
@@ -186,6 +182,7 @@ public partial class MainWindow : Window
     private void SetBusy(bool busy, string? message = null)
     {
         _isBusy = busy;
+        MtuCompatibilityToggle.IsEnabled = !busy;
         GameSearchButton.IsEnabled = _search != null || (!busy && !_isTesting && RevoIdleTestButton.IsEnabled);
         SearchButton.IsEnabled = _search != null || (!busy && !_isTesting);
         TestButton.IsEnabled = !_isTesting && !busy;
@@ -228,6 +225,12 @@ public partial class MainWindow : Window
             PowerButton.Background = Brush("#FF7465E8");
         }
 
+        if (!_engine.IsRunning && _networkCompatibility.Applied)
+        {
+            StatusText.Text = "MTU не восстановлен";
+            HeroTitle.Text = "Повторите отключение";
+            HeroDescription.Text = "Нажмите кнопку ещё раз, чтобы восстановить сетевые настройки.";
+        }
         PowerButton.IsEnabled = !_isBusy;
         StrategyList.IsEnabled = !_isBusy;
     }
@@ -494,22 +497,22 @@ public partial class MainWindow : Window
             return;
         }
         var enabled = MtuCompatibilityToggle.IsChecked == true;
-        MtuCompatibilityToggle.IsEnabled = false;
+        SetBusy(true);
         try
         {
-            if (enabled)
+            if (enabled && _engine.IsRunning)
             {
                 await _networkCompatibility.ApplyAsync(_settings);
                 AddLog("Совместимость PPPoE включена: MTU 1492.");
             }
-            else
+            else if (!enabled)
             {
                 await _networkCompatibility.RestoreAsync(_settings);
                 AddLog($"Совместимость PPPoE отключена. MTU восстановлен: {_settings.MtuOriginal}.");
             }
             _settings.MtuCompatibility = enabled;
             SaveSettings();
-            ShowToast(enabled ? "MTU 1492 применён. Повторите загрузку сохранения в игре." : "Исходный MTU восстановлен.");
+            ShowToast(enabled ? "Режим PPPoE действует только при включённом обходе." : "Режим PPPoE отключён.");
         }
         catch (Exception ex)
         {
@@ -521,7 +524,8 @@ public partial class MainWindow : Window
         }
         finally
         {
-            MtuCompatibilityToggle.IsEnabled = true;
+            await RestoreIfStoppedAsync();
+            SetBusy(false);
         }
     }
 
@@ -763,8 +767,19 @@ public partial class MainWindow : Window
         Close();
     }
 
-    private void Window_Closing(object? sender, System.ComponentModel.CancelEventArgs e)
+    private async Task RestoreIfStoppedAsync()
     {
+        if (_engine.IsRunning) return;
+        try { await _networkCompatibility.RestoreAsync(_settings); }
+        catch (Exception ex) { AddLog(ex.Message); ShowToast(ex.Message); }
+    }
+
+    private bool _shutdownComplete;
+    private async void Window_Closing(object? sender, System.ComponentModel.CancelEventArgs e)
+    {
+        if (_shutdownComplete) return;
+        e.Cancel = true;
+        if (_closing) return;
         if (!_allowClose && _settings.MinimizeToTray)
         {
             e.Cancel = true;
@@ -774,22 +789,31 @@ public partial class MainWindow : Window
 
         _closing = true;
         _search?.Cancel();
-        ClosePhone();
-        _notifyIcon?.Dispose();
-        if (_settings.MtuCompatibility)
+        IsEnabled = false;
+        await Task.Yield();
+        try
         {
-            try
-            {
-                _networkCompatibility.RestoreAsync(_settings).GetAwaiter().GetResult();
-            }
-            catch (Exception ex)
-            {
-                AddLog($"Не удалось восстановить MTU: {ex.Message}");
-            }
+            while (_isBusy || _telegramBusy || _vpnBusy) await Task.Delay(100);
+            await Task.Run(_engine.Stop);
+            await _networkCompatibility.RestoreAsync(_settings);
+            await ReleaseVpnAsync();
+            ClosePhone();
+            await Task.Run(_telegramEngine.Stop);
         }
-        _engine.Dispose();
-        _telegramEngine.Dispose();
+        catch (Exception ex)
+        {
+            _closing = _allowClose = false;
+            IsEnabled = true;
+            Show();
+            UpdateVisualState();
+            AddLog(ex.Message);
+            System.Windows.MessageBox.Show("Отключение не завершено. " + ex.Message, "Lumen");
+            return;
+        }
+        _notifyIcon?.Dispose();
         SaveSettings();
+        _shutdownComplete = true;
+        Close();
     }
 
     private static SolidColorBrush Brush(string color) => new((Color)ColorConverter.ConvertFromString(color));

@@ -7,25 +7,31 @@ namespace Lumen.Services;
 
 public sealed class NetworkCompatibilityManager
 {
+    private string? _adapterId;
+    public bool Applied => _adapterId != null;
+
     public async Task ApplyAsync(AppSettings settings)
     {
+        if (Applied) return;
         var adapter = GetActiveAdapter();
         var currentMtu = adapter.GetIPProperties().GetIPv4Properties().Mtu;
-        if (currentMtu != 1492)
-        {
-            settings.MtuOriginal = currentMtu;
-        }
+        if (currentMtu <= 1492) return;
+        settings.MtuOriginal = currentMtu;
         await SetMtuAsync(adapter.Name, 1492);
+        _adapterId = adapter.Id;
     }
 
     public async Task RestoreAsync(AppSettings settings)
     {
-        var adapter = GetActiveAdapter();
+        if (!Applied) return;
+        var adapter = NetworkInterface.GetAllNetworkInterfaces().FirstOrDefault(a => a.Id == _adapterId)
+            ?? throw new InvalidOperationException("Исходный адаптер недоступен. Повторите отключение.");
         var original = settings.MtuOriginal > 0 ? settings.MtuOriginal : 1500;
-        if (adapter.GetIPProperties().GetIPv4Properties().Mtu != original)
+        if (adapter.GetIPProperties().GetIPv4Properties().Mtu == 1492)
         {
             await SetMtuAsync(adapter.Name, original);
         }
+        _adapterId = null;
     }
 
     private static NetworkInterface GetActiveAdapter()
@@ -43,10 +49,9 @@ public sealed class NetworkCompatibilityManager
         using var process = new Process();
         process.StartInfo = new ProcessStartInfo
         {
-            FileName = "netsh.exe",
+            FileName = System.IO.Path.Combine(Environment.SystemDirectory, "netsh.exe"),
             UseShellExecute = false,
             CreateNoWindow = true,
-            RedirectStandardOutput = true,
             RedirectStandardError = true
         };
         foreach (var argument in new[] { "interface", "ipv4", "set", "subinterface", interfaceName, $"mtu={mtu}", "store=active" })
@@ -60,5 +65,8 @@ public sealed class NetworkCompatibilityManager
         {
             throw new InvalidOperationException(string.IsNullOrWhiteSpace(error) ? "Windows не смогла изменить MTU." : error.Trim());
         }
+        if (NetworkInterface.GetAllNetworkInterfaces().FirstOrDefault(a => a.Name == interfaceName)
+            ?.GetIPProperties().GetIPv4Properties().Mtu != mtu)
+            throw new InvalidOperationException("Windows не подтвердила изменение MTU.");
     }
 }
