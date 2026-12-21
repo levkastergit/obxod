@@ -13,7 +13,7 @@ public partial class MainWindow
     private async void RefreshVpn_Click(object sender, RoutedEventArgs e) => await RefreshVpnAsync();
     private async void VpnClient_Click(object sender, RoutedEventArgs e) => await RefreshVpnAsync(client: true);
     private async void VpnServer_Click(object sender, RoutedEventArgs e) => await RefreshVpnAsync(server: true);
-    private void VpnDownload_Click(object sender, RoutedEventArgs e) => OpenVpnPage("https://tailscale.com/download/windows");
+    private void VpnDownload_Click(object sender, RoutedEventArgs e) => OpenVpnPage("https://pkgs.tailscale.com/stable/tailscale-setup-latest-amd64.msi");
     private void VpnAdmin_Click(object sender, RoutedEventArgs e) => OpenVpnPage("https://login.tailscale.com/admin/machines");
 
     private void OpenVpnPage(string url)
@@ -24,7 +24,7 @@ public partial class MainWindow
 
     private async Task RefreshVpnAsync(bool client = false, bool server = false)
     {
-        if (_vpnBusy || _closing) return;
+        if (_vpnBusy || _closing || _measurement != null) return;
         _vpnBusy = true;
         VpnControls.IsEnabled = false;
         VpnStatus.Text = "Проверяем Tailscale…";

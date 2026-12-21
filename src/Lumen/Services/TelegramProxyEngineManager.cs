@@ -87,7 +87,7 @@ public sealed class TelegramProxyEngineManager : IDisposable
 
         try
         {
-            if (!process.Start())
+            if (!EngineJob.Start(process))
             {
                 throw new InvalidOperationException("Не удалось запустить локальный прокси.");
             }

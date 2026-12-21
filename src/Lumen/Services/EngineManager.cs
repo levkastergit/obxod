@@ -103,7 +103,7 @@ public sealed class EngineManager : IDisposable
 
         try
         {
-            if (!process.Start())
+            if (!EngineJob.Start(process))
             {
                 throw new InvalidOperationException("Windows не смогла запустить движок.");
             }
@@ -204,7 +204,7 @@ public sealed class EngineManager : IDisposable
     {
         var lists = Path.Combine(EngineDirectory, "lists");
         // Keep application domains separate from user edits, including on existing installs.
-        File.WriteAllText(Path.Combine(lists, "list-lumen-revo.txt"), "revo.wsonigaming.com\r\n");
+        File.WriteAllText(Path.Combine(lists, "list-lumen-revo.txt"), "revo.wsonigaming.com\r\ntailscale.com\r\n");
         var defaults = new Dictionary<string, string>
         {
             ["list-general-user.txt"] = "# Never leave this file empty\r\ndomain.example.abc\r\n",

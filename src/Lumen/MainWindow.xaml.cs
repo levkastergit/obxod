@@ -94,7 +94,7 @@ public partial class MainWindow : Window
     private async void Window_Loaded(object sender, RoutedEventArgs e)
     {
         CreateTrayIcon();
-        AddLog("Lumen 3.4.0 запущен.");
+        AddLog("Lumen 3.4.2 запущен.");
         AddLog($"Пакет движка: {_engine.EngineDirectory}");
         VpnAddress.Text = _settings.VpnAddress;
         _ = RefreshVpnAsync();
@@ -788,6 +788,7 @@ public partial class MainWindow : Window
         }
 
         _closing = true;
+        _measurement?.Cancel();
         _search?.Cancel();
         IsEnabled = false;
         await Task.Yield();
